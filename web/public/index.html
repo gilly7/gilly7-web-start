@@ -1,125 +1,468 @@
 <!doctype html>
-<!--
-  Copyright 2015 Google Inc. All rights reserved.
-  Licensed under the Apache License, Version 2.0 (the "License");
-  you may not use this file except in compliance with the License.
-  You may obtain a copy of the License at
-      https://www.apache.org/licenses/LICENSE-2.0
-  Unless required by applicable law or agreed to in writing, software
-  distributed under the License is distributed on an "AS IS" BASIS,
-  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-  See the License for the specific language governing permissions and
-  limitations under the License
--->
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="X-UA-Compatible" content="IE=edge">
-  <meta name="description" content="Learn how to use the Firebase platform on the Web">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Friendly Chat</title>
-
-  <!-- Disable tap highlight on IE -->
-  <meta name="msapplication-tap-highlight" content="no">
-
-  <!-- Web Application Manifest -->
-  <link rel="manifest" href="manifest.json">
-
-  <!-- Add to homescreen for Chrome on Android -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>MeChat254</title>
+  <meta name="description" content="MeChat254 — direct messages, groups, voice notes and media sharing built for fast, honest conversations.">
+  <meta name="theme-color" content="#070d17" id="theme-color-meta">
+  <meta name="color-scheme" content="dark light">
+  <meta name="application-name" content="MeChat254">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="application-name" content="Friendly Chat">
-  <meta name="theme-color" content="#303F9F">
-
-  <!-- Add to homescreen for Safari on iOS -->
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MeChat254">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Friendly Chat">
-  <meta name="apple-mobile-web-app-status-bar-style" content="#303F9F">
+  <meta name="format-detection" content="telephone=no">
 
-  <!-- Tile icon for Win8 -->
-  <meta name="msapplication-TileColor" content="#3372DF">
-  <meta name="msapplication-navbutton-color" content="#303F9F">
-
-  <!-- Material Design Lite -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons">
-  <link rel="stylesheet" href="https://code.getmdl.io/1.1.3/material.orange-indigo.min.css">
-  <script defer src="https://code.getmdl.io/1.1.3/material.min.js"></script>
-
-  <!-- App Styling -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:regular,bold,italic,thin,light,bolditalic,black,medium&amp;lang=en">
-  <link rel="stylesheet" href="styles/main.css">
-
-  <!-- TODO: Enable First Input Delay polyfill library. -->
-  <script type="text/javascript">!function(n,e){var t,o,i,c=[],f={passive:!0,capture:!0},r=new Date,a="pointerup",u="pointercancel";function p(n,c){t||(t=c,o=n,i=new Date,w(e),s())}function s(){o>=0&&o<i-r&&(c.forEach(function(n){n(o,t)}),c=[])}function l(t){if(t.cancelable){var o=(t.timeStamp>1e12?new Date:performance.now())-t.timeStamp;"pointerdown"==t.type?function(t,o){function i(){p(t,o),r()}function c(){r()}function r(){e(a,i,f),e(u,c,f)}n(a,i,f),n(u,c,f)}(o,t):p(o,t)}}function w(n){["click","mousedown","keydown","touchstart","pointerdown"].forEach(function(e){n(e,l,f)})}w(n),self.perfMetrics=self.perfMetrics||{},self.perfMetrics.onFirstInputDelay=function(n){c.push(n),s()}}(addEventListener,removeEventListener);</script>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles/app.css">
+  <link rel="stylesheet" href="/styles/chat.css">
+  <link rel="stylesheet" href="/styles/pages.css">
 </head>
 <body>
-<div class="demo-layout mdl-layout mdl-js-layout mdl-layout--fixed-header">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 
-  <!-- Header section containing logo -->
-  <header class="mdl-layout__header mdl-color-text--white mdl-color--light-blue-700">
-    <div class="mdl-cell mdl-cell--12-col mdl-cell--12-col-tablet mdl-grid">
-      <div class="mdl-layout__header-row mdl-cell mdl-cell--12-col mdl-cell--12-col-tablet mdl-cell--12-col-desktop">
-        <h3><i class="material-icons">chat_bubble_outline</i> Friendly Chat</h3>
-      </div>
-      <div id="user-container">
-        <div hidden id="user-pic"></div>
-        <div hidden id="user-name"></div>
-        <button hidden id="sign-out" class="mdl-button mdl-js-button mdl-js-ripple-effect mdl-color-text--white">
-          Sign-out
-        </button>
-        <button hidden id="sign-in" class="mdl-button mdl-js-button mdl-js-ripple-effect mdl-color-text--white">
-          <i class="material-icons">account_circle</i>Sign-in with Google
-        </button>
-      </div>
+  <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+    <span data-icon="wifiOff"></span>
+    <span>You are offline. Messages you send will be delivered when you reconnect.</span>
+  </div>
+
+  <div id="app">
+    <!-- ============================================================ -->
+    <!-- Boot splash                                                   -->
+    <!-- ============================================================ -->
+    <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+      <svg class="logo-mark logo-xl" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="2" y="2" width="60" height="60" rx="17" class="logo-bg"/>
+        <path d="M13 23a11 11 0 0 1 11-11h16a11 11 0 0 1 11 11v9a11 11 0 0 1-11 11H30l-10 8v-8.6A11 11 0 0 1 13 32Z" class="logo-bubble"/>
+        <circle cx="23.5" cy="27.5" r="2.7" class="logo-dot"/>
+        <circle cx="32" cy="27.5" r="2.7" class="logo-dot"/>
+        <circle cx="40.5" cy="27.5" r="2.7" class="logo-dot"/>
+        <path d="M46 50.5a9 9 0 0 0 6-8.5v-3" class="logo-tail" fill="none"/>
+      </svg>
+      <p class="boot-brand">MeChat<span>254</span></p>
+      <div class="spinner" aria-hidden="true"></div>
+      <span class="sr-only">Loading MeChat254…</span>
     </div>
-  </header>
 
-  <main class="mdl-layout__content mdl-color--grey-100">
-    <div id="messages-card-container" class="mdl-cell mdl-cell--12-col mdl-grid">
-
-      <!-- Messages container -->
-      <div id="messages-card" class="mdl-card mdl-shadow--2dp mdl-cell mdl-cell--12-col mdl-cell--6-col-tablet mdl-cell--6-col-desktop">
-        <div class="mdl-card__supporting-text mdl-color-text--grey-600">
-          <div id="messages">
+    <!-- ============================================================ -->
+    <!-- Signed-out landing                                            -->
+    <!-- ============================================================ -->
+    <section id="auth-screen" class="auth-screen hidden" aria-label="Sign in to MeChat254">
+      <div class="auth-art" aria-hidden="true">
+        <div class="auth-art-inner">
+          <div class="auth-bubble auth-bubble-a">
+            <span class="auth-line w-80"></span>
+            <span class="auth-line w-55"></span>
           </div>
-          <form id="message-form" action="#">
-            <div class="mdl-textfield mdl-js-textfield mdl-textfield--floating-label">
-              <input class="mdl-textfield__input" type="text" id="message" autocomplete="off">
-              <label class="mdl-textfield__label" for="message">Message...</label>
-            </div>
-            <button id="submit" disabled type="submit" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect">
-              Send
-            </button>
-          </form>
-          <form id="image-form" action="#">
-            <input id="mediaCapture" type="file" accept="image/*" capture="camera">
-            <button id="submitImage" title="Add an image" class="mdl-button mdl-js-button mdl-button--raised mdl-js-ripple-effect mdl-color--amber-400 mdl-color-text--white">
-              <i class="material-icons">image</i>
-            </button>
-          </form>
+          <div class="auth-bubble auth-bubble-b">
+            <span class="auth-line w-65"></span>
+            <span class="auth-line w-40"></span>
+          </div>
+          <div class="auth-bubble auth-bubble-c">
+            <span class="auth-wave"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="auth-orbit"></div>
         </div>
+        <p class="auth-art-caption">Conversations with room to breathe.</p>
       </div>
-
-      <div id="must-signin-snackbar" class="mdl-js-snackbar mdl-snackbar">
-        <div class="mdl-snackbar__text"></div>
-        <button class="mdl-snackbar__action" type="button"></button>
+      <div class="auth-panel">
+        <div class="auth-brand">
+          <svg class="logo-mark logo-lg" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="17" class="logo-bg"/>
+            <path d="M13 23a11 11 0 0 1 11-11h16a11 11 0 0 1 11 11v9a11 11 0 0 1-11 11H30l-10 8v-8.6A11 11 0 0 1 13 32Z" class="logo-bubble"/>
+            <circle cx="23.5" cy="27.5" r="2.7" class="logo-dot"/>
+            <circle cx="32" cy="27.5" r="2.7" class="logo-dot"/>
+            <circle cx="40.5" cy="27.5" r="2.7" class="logo-dot"/>
+            <path d="M46 50.5a9 9 0 0 0 6-8.5v-3" class="logo-tail" fill="none"/>
+          </svg>
+          <span class="brand-word">MeChat<span class="brand-254">254</span></span>
+        </div>
+        <h1 class="auth-title">Messages that feel<br>like a real conversation.</h1>
+        <p class="auth-lead">One-to-one chats, groups, voice notes and file sharing — private to the people in the room, fast on any connection.</p>
+        <button type="button" id="google-sign-in-btn" class="btn btn-google">
+          <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
+            <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/>
+            <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+            <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.3 0-9.7-3.4-11.3-8.1l-6.5 5C9.5 39.6 16.2 44 24 44z"/>
+            <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 40.4 44 36 44 24c0-1.3-.1-2.6-.4-3.9z"/>
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+        <p id="auth-error" class="form-error hidden" role="alert"></p>
+        <p class="auth-fineprint">MeChat254 uses your Google account only to sign you in. Your email address is never stored in chat data.</p>
+        <ul class="auth-points">
+          <li><span data-icon="check"></span> Real-time delivery and read receipts</li>
+          <li><span data-icon="check"></span> Typing indicators without constant database writes</li>
+          <li><span data-icon="check"></span> Installable app with offline-ready shell</li>
+        </ul>
       </div>
+    </section>
 
+    <!-- ============================================================ -->
+    <!-- Authenticated app shell                                       -->
+    <!-- ============================================================ -->
+    <div id="app-shell" class="shell hidden">
+      <nav class="rail" aria-label="Primary navigation">
+        <a class="rail-logo" href="/" aria-label="MeChat254 home" id="rail-logo">
+          <svg class="logo-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="17" class="logo-bg"/>
+            <path d="M13 23a11 11 0 0 1 11-11h16a11 11 0 0 1 11 11v9a11 11 0 0 1-11 11H30l-10 8v-8.6A11 11 0 0 1 13 32Z" class="logo-bubble"/>
+            <circle cx="23.5" cy="27.5" r="2.7" class="logo-dot"/>
+            <circle cx="32" cy="27.5" r="2.7" class="logo-dot"/>
+            <circle cx="40.5" cy="27.5" r="2.7" class="logo-dot"/>
+            <path d="M46 50.5a9 9 0 0 0 6-8.5v-3" class="logo-tail" fill="none"/>
+          </svg>
+        </a>
+
+        <div class="rail-nav">
+          <button type="button" class="rail-btn" data-view="chats" aria-label="Chats" title="Chats">
+            <span data-icon="chat"></span>
+            <span class="rail-badge hidden" id="rail-unread-badge">0</span>
+          </button>
+          <button type="button" class="rail-btn" data-view="people" aria-label="People" title="People">
+            <span data-icon="users"></span>
+          </button>
+          <button type="button" class="rail-btn" data-view="settings" aria-label="Settings" title="Settings">
+            <span data-icon="settings"></span>
+          </button>
+        </div>
+
+        <div class="rail-bottom">
+          <button type="button" class="rail-btn" id="rail-theme-toggle" aria-label="Switch theme" title="Switch light/dark theme">
+            <span data-icon="sun" id="rail-theme-icon"></span>
+          </button>
+          <button type="button" class="rail-avatar" id="rail-profile-btn" aria-label="Open settings" title="Your profile"></button>
+        </div>
+      </nav>
+
+      <div class="main">
+        <main id="main-content" class="views" tabindex="-1">
+
+          <!-- ======================= CHATS VIEW ======================= -->
+          <section id="view-chats" class="view view-chats" aria-label="Chats">
+            <aside class="list-pane" aria-label="Conversations">
+              <header class="pane-header">
+                <div class="pane-brand">
+                  <svg class="logo-mark logo-sm" viewBox="0 0 64 64" aria-hidden="true">
+                    <rect x="2" y="2" width="60" height="60" rx="17" class="logo-bg"/>
+                    <path d="M13 23a11 11 0 0 1 11-11h16a11 11 0 0 1 11 11v9a11 11 0 0 1-11 11H30l-10 8v-8.6A11 11 0 0 1 13 32Z" class="logo-bubble"/>
+                    <circle cx="23.5" cy="27.5" r="2.7" class="logo-dot"/>
+                    <circle cx="32" cy="27.5" r="2.7" class="logo-dot"/>
+                    <circle cx="40.5" cy="27.5" r="2.7" class="logo-dot"/>
+                    <path d="M46 50.5a9 9 0 0 0 6-8.5v-3" class="logo-tail" fill="none"/>
+                  </svg>
+                  <div>
+                    <p class="eyebrow">MeChat254</p>
+                    <h1 class="pane-title">Messages</h1>
+                  </div>
+                </div>
+                <div class="pane-actions">
+                  <button type="button" id="new-chat-btn" class="icon-btn icon-btn-accent" aria-label="New conversation" title="New conversation">
+                    <span data-icon="userPlus"></span>
+                  </button>
+                  <button type="button" id="new-group-btn" class="icon-btn" aria-label="New group" title="New group">
+                    <span data-icon="users"></span>
+                  </button>
+                </div>
+              </header>
+
+              <div class="search-field">
+                <span class="search-icon" data-icon="search"></span>
+                <input type="search" id="conversation-search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off">
+                <button type="button" id="conversation-search-clear" class="search-clear hidden" aria-label="Clear search">
+                  <span data-icon="x"></span>
+                </button>
+              </div>
+
+              <div class="filter-tabs" id="chat-filters" role="tablist" aria-label="Filter conversations">
+                <button type="button" class="filter-tab active" role="tab" aria-selected="true" data-filter="all">All</button>
+                <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="unread">Unread <span class="tab-count hidden" id="unread-tab-count">0</span></button>
+                <button type="button" class="filter-tab" role="tab" aria-selected="false" data-filter="archived">Archived</button>
+              </div>
+
+              <div id="conversation-list" class="conversation-list" role="list" aria-live="polite"></div>
+              <div id="chats-empty" class="empty-state pane-empty hidden"></div>
+            </aside>
+
+            <section id="workspace" class="workspace" aria-label="Conversation workspace">
+              <div id="empty-workspace" class="empty-workspace">
+                <div class="empty-art" aria-hidden="true">
+                  <svg class="empty-mark" viewBox="0 0 64 64">
+                    <rect x="2" y="2" width="60" height="60" rx="17" class="logo-bg"/>
+                    <path d="M13 23a11 11 0 0 1 11-11h16a11 11 0 0 1 11 11v9a11 11 0 0 1-11 11H30l-10 8v-8.6A11 11 0 0 1 13 32Z" class="logo-bubble"/>
+                    <circle cx="23.5" cy="27.5" r="2.7" class="logo-dot"/>
+                    <circle cx="32" cy="27.5" r="2.7" class="logo-dot"/>
+                    <circle cx="40.5" cy="27.5" r="2.7" class="logo-dot"/>
+                    <path d="M46 50.5a9 9 0 0 0 6-8.5v-3" class="logo-tail" fill="none"/>
+                  </svg>
+                </div>
+                <p class="eyebrow">Your conversations</p>
+                <h2>Pick up where you left off.</h2>
+                <p class="empty-lead">Choose a chat from the list, start a private conversation, or gather a few people into a group.</p>
+                <div class="empty-actions">
+                  <button type="button" id="empty-new-chat" class="btn btn-primary"><span data-icon="message"></span> New conversation</button>
+                  <button type="button" id="empty-new-group" class="btn btn-ghost"><span data-icon="users"></span> New group</button>
+                  <button type="button" id="empty-find-people" class="btn btn-ghost"><span data-icon="userPlus"></span> Find people</button>
+                </div>
+                <div class="empty-tips">
+                  <div class="empty-tip"><span data-icon="lock"></span><div><strong>Private by design</strong><p>Only conversation members can read messages and media.</p></div></div>
+                  <div class="empty-tip"><span data-icon="mic"></span><div><strong>Voice notes and files</strong><p>Record a voice note or attach documents up to 25 MB.</p></div></div>
+                  <div class="empty-tip"><span data-icon="pin"></span><div><strong>Stay organised</strong><p>Pin, mute, archive or search inside any conversation.</p></div></div>
+                </div>
+              </div>
+
+              <div id="chat-view" class="chat-view hidden">
+                <header class="chat-header">
+                  <button type="button" id="chat-back-btn" class="icon-btn chat-back" aria-label="Back to conversations">
+                    <span data-icon="arrowLeft"></span>
+                  </button>
+                  <button type="button" id="chat-header-profile" class="chat-peer" aria-label="Conversation details">
+                    <span id="chat-avatar" class="chat-avatar"></span>
+                    <span class="chat-peer-text">
+                      <span id="chat-title" class="chat-title">Conversation</span>
+                      <span id="chat-subtitle" class="chat-subtitle"></span>
+                    </span>
+                  </button>
+                  <div class="chat-header-actions">
+                    <button type="button" id="chat-search-toggle" class="icon-btn" aria-label="Search in conversation" title="Search in conversation">
+                      <span data-icon="search"></span>
+                    </button>
+                    <button type="button" id="chat-info-btn" class="icon-btn" aria-label="Conversation info" title="Conversation info">
+                      <span data-icon="info"></span>
+                    </button>
+                    <button type="button" id="chat-menu-btn" class="icon-btn" aria-label="Conversation options" title="Conversation options">
+                      <span data-icon="more"></span>
+                    </button>
+                  </div>
+                </header>
+
+                <div id="chat-search-bar" class="chat-search-bar hidden">
+                  <span data-icon="search"></span>
+                  <input type="search" id="chat-search-input" placeholder="Search in this conversation" aria-label="Search in this conversation" autocomplete="off">
+                  <button type="button" id="chat-search-clear" class="icon-btn icon-btn-sm" aria-label="Close search">
+                    <span data-icon="x"></span>
+                  </button>
+                </div>
+
+                <div id="blocked-banner" class="blocked-banner hidden" role="status"></div>
+                <div id="pinned-banner" class="pinned-banner hidden"></div>
+
+                <div id="messages-scroll" class="messages-scroll" tabindex="0" aria-label="Messages">
+                  <div id="messages-list" class="messages-list"></div>
+                  <div id="load-more-wrap" class="load-more-wrap hidden">
+                    <button type="button" id="load-older" class="btn btn-ghost btn-sm">Load older messages</button>
+                  </div>
+                  <div id="typing-indicator" class="typing-indicator hidden" aria-live="polite"></div>
+                </div>
+
+                <footer class="composer-wrap">
+                  <div id="recording-bar" class="recording-bar hidden"></div>
+                  <div id="reply-preview" class="composer-banner hidden"></div>
+                  <div id="edit-preview" class="composer-banner hidden"></div>
+                  <div id="upload-progress" class="upload-progress hidden"></div>
+
+                  <form id="composer" class="composer" autocomplete="off">
+                    <div class="attach-wrap">
+                      <button type="button" id="attach-btn" class="icon-btn composer-icon" aria-label="Attach a file" aria-haspopup="menu" title="Attach">
+                        <span data-icon="paperclip"></span>
+                      </button>
+                      <div id="attach-menu" class="attach-menu hidden" role="menu" aria-label="Attach">
+                        <button type="button" role="menuitem" data-attach="photo"><span class="attach-icon" data-icon="image"></span><span><strong>Photo</strong><small>Optimised automatically</small></span></button>
+                        <button type="button" role="menuitem" data-attach="doc"><span class="attach-icon" data-icon="file"></span><span><strong>Document</strong><small>PDF, Office, text, ZIP · 25 MB</small></span></button>
+                        <button type="button" role="menuitem" data-attach="voice"><span class="attach-icon" data-icon="mic"></span><span><strong>Voice note</strong><small>Record up to 5 minutes</small></span></button>
+                      </div>
+                    </div>
+                    <textarea id="message-input" class="message-input" rows="1" maxlength="4000" placeholder="Write a message…" aria-label="Message"></textarea>
+                    <button type="submit" id="send-btn" class="send-btn" aria-label="Send message" title="Send" disabled>
+                      <span data-icon="send"></span>
+                    </button>
+                  </form>
+                  <input type="file" id="file-image" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true">
+                  <input type="file" id="file-doc" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rtf" class="sr-only" tabindex="-1" aria-hidden="true">
+                </footer>
+              </div>
+            </section>
+          </section>
+
+          <!-- ======================= PEOPLE VIEW ======================= -->
+          <section id="view-people" class="view view-page hidden" aria-label="People">
+            <div class="page-inner">
+              <header class="page-header">
+                <p class="eyebrow">Directory</p>
+                <h1>People</h1>
+                <p class="page-lead">Find someone on MeChat254 by display name or <span class="mono">@username</span>, then start a conversation or save them as a contact.</p>
+              </header>
+
+              <div class="people-search">
+                <span class="search-icon" data-icon="search"></span>
+                <input type="search" id="people-search-input" placeholder="Search by name or @username" aria-label="Search people" autocomplete="off">
+                <span class="spinner spinner-sm hidden" id="people-search-spinner" aria-hidden="true"></span>
+              </div>
+              <p id="people-search-status" class="search-status" aria-live="polite"></p>
+              <div id="people-search-results" class="people-grid"></div>
+
+              <section class="section-block" aria-labelledby="contacts-heading">
+                <div class="section-head">
+                  <div>
+                    <h2 id="contacts-heading">Contacts</h2>
+                    <p class="section-sub">People you have saved for quick access.</p>
+                  </div>
+                  <span class="count-pill" id="contacts-count">0</span>
+                </div>
+                <div id="contacts-list" class="people-grid"></div>
+              </section>
+            </div>
+          </section>
+
+          <!-- ======================= SETTINGS VIEW ======================= -->
+          <section id="view-settings" class="view view-page hidden" aria-label="Settings">
+            <div class="page-inner settings-inner">
+              <header class="page-header">
+                <p class="eyebrow">Your account</p>
+                <h1>Settings</h1>
+                <p class="page-lead">Manage how you appear to others, what you share, and how the app behaves on this device.</p>
+              </header>
+
+              <section class="settings-card" aria-labelledby="profile-heading">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 id="profile-heading">Profile</h2>
+                    <p class="section-sub">This information is visible to other signed-in MeChat254 users.</p>
+                  </div>
+                </div>
+                <div class="profile-edit">
+                  <div class="avatar-edit">
+                    <div id="settings-avatar" class="avatar-preview"></div>
+                    <button type="button" id="change-photo-btn" class="btn btn-ghost btn-sm"><span data-icon="camera"></span> Change photo</button>
+                    <input type="file" id="avatar-input" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true">
+                  </div>
+                  <form id="profile-form" class="form-grid" novalidate>
+                    <div class="field">
+                      <label for="settings-display-name">Display name</label>
+                      <input type="text" id="settings-display-name" maxlength="60" autocomplete="name" required>
+                    </div>
+                    <div class="field">
+                      <label for="settings-username">Username</label>
+                      <div class="input-prefix">
+                        <span>@</span>
+                        <input type="text" id="settings-username" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+                      </div>
+                      <p id="username-status" class="field-hint" aria-live="polite">3–24 characters: lowercase letters, numbers and underscores.</p>
+                    </div>
+                    <div class="field field-full">
+                      <label for="settings-about">About</label>
+                      <textarea id="settings-about" rows="2" maxlength="160" placeholder="A short note about you (optional)"></textarea>
+                    </div>
+                    <p id="settings-profile-error" class="form-error hidden field-full" role="alert"></p>
+                    <div class="form-actions field-full">
+                      <button type="submit" id="save-profile-btn" class="btn btn-primary">Save profile</button>
+                    </div>
+                  </form>
+                </div>
+              </section>
+
+              <section class="settings-card" aria-labelledby="privacy-heading">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 id="privacy-heading">Privacy</h2>
+                    <p class="section-sub">Control your presence and whether people can discover you.</p>
+                  </div>
+                </div>
+                <div class="toggle-list">
+                  <label class="toggle-row">
+                    <span><strong>Show when I am online</strong><small>Let others see your online indicator.</small></span>
+                    <input type="checkbox" id="privacy-show-online" class="switch">
+                  </label>
+                  <label class="toggle-row">
+                    <span><strong>Show when I was last seen</strong><small>Display your last active time when you are offline.</small></span>
+                    <input type="checkbox" id="privacy-show-last-seen" class="switch">
+                  </label>
+                  <label class="toggle-row">
+                    <span><strong>Discoverable in People search</strong><small>Allow others to find you by name or username.</small></span>
+                    <input type="checkbox" id="privacy-discoverable" class="switch">
+                  </label>
+                </div>
+                <p class="field-hint">Presence privacy is applied by MeChat254 clients. Blocking a user prevents new direct messages between you.</p>
+              </section>
+
+              <section class="settings-card" aria-labelledby="appearance-heading">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 id="appearance-heading">Appearance</h2>
+                    <p class="section-sub">Choose a theme for this device.</p>
+                  </div>
+                </div>
+                <div class="segmented" role="radiogroup" aria-label="Theme">
+                  <button type="button" class="segment" role="radio" aria-checked="false" data-theme-choice="system"><span data-icon="monitor"></span> System</button>
+                  <button type="button" class="segment" role="radio" aria-checked="false" data-theme-choice="light"><span data-icon="sun"></span> Light</button>
+                  <button type="button" class="segment" role="radio" aria-checked="false" data-theme-choice="dark"><span data-icon="moon"></span> Dark</button>
+                </div>
+              </section>
+
+              <section class="settings-card" aria-labelledby="notifications-heading">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 id="notifications-heading">Notifications</h2>
+                    <p class="section-sub">Get notified about new messages when MeChat254 is not open.</p>
+                  </div>
+                </div>
+                <div class="notify-row">
+                  <div class="notify-state">
+                    <span class="status-dot" id="notif-status-dot"></span>
+                    <div>
+                      <strong id="notif-status">Off</strong>
+                      <p id="notif-detail" class="field-hint"></p>
+                    </div>
+                  </div>
+                  <div class="notify-actions">
+                    <button type="button" id="notify-enable-btn" class="btn btn-primary">Enable notifications</button>
+                    <button type="button" id="notify-disable-btn" class="btn btn-ghost hidden">Turn off</button>
+                  </div>
+                </div>
+                <p class="field-hint">We only ask for notification permission when you press the button. Muted conversations never trigger notifications.</p>
+              </section>
+
+              <section class="settings-card" aria-labelledby="app-heading">
+                <div class="settings-card-head">
+                  <div>
+                    <h2 id="app-heading">App &amp; account</h2>
+                    <p class="section-sub">MeChat254 · installable web app</p>
+                  </div>
+                </div>
+                <div class="app-row">
+                  <button type="button" id="install-app-btn" class="btn btn-ghost hidden"><span data-icon="download"></span> Install app</button>
+                  <button type="button" id="sign-out-btn" class="btn btn-danger-outline"><span data-icon="logOut"></span> Sign out</button>
+                </div>
+                <p class="field-hint" id="account-summary"></p>
+              </section>
+            </div>
+          </section>
+        </main>
+
+        <nav class="bottom-nav" aria-label="Mobile navigation">
+          <button type="button" class="bottom-nav-btn" data-view="chats" aria-label="Chats">
+            <span class="bottom-nav-icon"><span data-icon="chat"></span><span class="bottom-badge hidden" id="mobile-unread-badge">0</span></span>
+            <span>Chats</span>
+          </button>
+          <button type="button" class="bottom-nav-btn" data-view="people" aria-label="People">
+            <span class="bottom-nav-icon"><span data-icon="users"></span></span>
+            <span>People</span>
+          </button>
+          <button type="button" class="bottom-nav-btn" data-view="settings" aria-label="Settings">
+            <span class="bottom-nav-icon"><span data-icon="settings"></span></span>
+            <span>Settings</span>
+          </button>
+        </nav>
+      </div>
     </div>
-  </main>
-</div>
+  </div>
 
-<!-- Import and configure the Firebase SDK -->
-<!-- These scripts are made available when the app is served or deployed on Firebase Hosting -->
-<!-- If you do not want to serve/host your project using Firebase Hosting see https://firebase.google.com/docs/web/setup -->
-<script src="/__/firebase/8.6.7/firebase-app.js"></script>
-<script src="/__/firebase/8.6.7/firebase-auth.js"></script>
-<script src="/__/firebase/8.6.7/firebase-storage.js"></script>
-<script src="/__/firebase/8.6.7/firebase-messaging.js"></script>
-<script src="/__/firebase/8.6.7/firebase-firestore.js"></script>
-<script src="/__/firebase/8.6.7/firebase-performance.js"></script>
-<script src="/__/firebase/init.js"></script>
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
 
-<script src="scripts/main.js"></script>
+  <script type="module" src="/scripts/app.js"></script>
 </body>
 </html>

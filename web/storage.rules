@@ -1,13 +1,89 @@
-// Returns true if the uploaded file is an image and its size is below the given number of MB.
-function isImageBelowMaxSize(maxSizeMB) {
-  return request.resource.size < maxSizeMB * 1024 * 1024
-      && request.resource.contentType.matches('image/.*');
-}
+rules_version = '2';
+
+// MeChat254 Cloud Storage security rules.
+//  - Avatars and group photos are small public images, owner/admin write only.
+//  - Chat media is readable only by members of the conversation; writes are
+//    restricted to the sender's own folder inside that conversation.
+//  - Legacy codelab upload path /{userId}/{messageId}/{fileName} is preserved.
+//  - Cross-service Firestore lookups enforce conversation membership/roles.
 
 service firebase.storage {
   match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
+    function conversationDoc(cid) {
+      return firestore.get(/databases/(default)/documents/conversations/$(cid)).data;
+    }
+
+    function isConversationMember(cid) {
+      return isSignedIn() && me() in conversationDoc(cid).memberIds;
+    }
+
+    function isGroupAdmin(cid) {
+      return isSignedIn() && me() in conversationDoc(cid).adminIds;
+    }
+
+    function isAllowedChatContent() {
+      return request.resource.contentType.matches('image/.*')
+        || request.resource.contentType.matches('video/.*')
+        || request.resource.contentType.matches('audio/.*')
+        || request.resource.contentType.matches('application/pdf')
+        || request.resource.contentType.matches('text/.*')
+        || request.resource.contentType.matches('application/msword')
+        || request.resource.contentType.matches('application/vnd\\..*')
+        || request.resource.contentType.matches('application/zip')
+        || request.resource.contentType.matches('application/x-zip-compressed')
+        || request.resource.contentType.matches('application/rtf')
+        || request.resource.contentType.matches('text/rtf')
+        || request.resource.contentType.matches('application/x-rtf');
+    }
+
+    // Profile photos (compressed client-side to <= 3 MB)
+    match /avatars/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && me() == userId && isImage()
+        && request.resource.size < 3 * 1024 * 1024;
+    }
+
+    // Group photos (group admins only)
+    match /groupAvatars/{conversationId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && isGroupAdmin(conversationId) && isImage()
+        && request.resource.size < 3 * 1024 * 1024;
+    }
+
+    // Chat attachments: chatMedia/{conversationId}/{senderUid}/{fileName}
+    match /chatMedia/{conversationId}/{senderUid}/{fileName} {
+      allow read: if isConversationMember(conversationId);
+      allow write: if isSignedIn()
+        && me() == senderUid
+        && isConversationMember(conversationId)
+        && isAllowedChatContent()
+        && request.resource.size < 25 * 1024 * 1024;
+      allow delete: if isSignedIn() && me() == senderUid && isConversationMember(conversationId);
+    }
+
+    // Legacy codelab path preserved (image messages in the old global room)
+    function isLegacyImageBelowMaxSize(maxSizeMB) {
+      return request.resource.size < maxSizeMB * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
     match /{userId}/{messageId}/{fileName} {
-      allow write: if request.auth != null && request.auth.uid == userId && isImageBelowMaxSize(5);
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && isLegacyImageBelowMaxSize(5);
       allow read;
     }
   }

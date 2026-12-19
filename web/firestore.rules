@@ -1,26 +1,372 @@
+rules_version = '2';
+
+// MeChat254 Firestore security rules.
+// Core principles:
+//  - A signed-in user can only write their own profile/subcollections.
+//  - Conversations and messages are only readable/writable by listed members.
+//  - Message edits/deletes-for-everyone are restricted to the original sender.
+//  - Usernames are reserved in a top-level collection for uniqueness.
+//  - Reports are write-only for users and readable by admins (custom claim `admin`).
+//  - Legacy codelab collections (messages, fcmTokens) are preserved, with fcmTokens
+//    hardened to require authentication for writes.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Messages:
-    //   - Anyone can read.
-    //   - Authenticated users can add and edit messages.
-    //   - Validation: Check name is same as auth token and text length below 300 char or that imageUrl is a URL.
-    //   - Deletes are not allowed.
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && me() == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    function validUsername(u) {
+      return u is string && u.matches('^[a-z0-9_]{3,24}$');
+    }
+
+    function isBlockedPair(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/blocked/$(b))
+          || exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
+    }
+
+    function otherMember(members, userId) {
+      return members[0] == userId ? members[1] : members[0];
+    }
+
+    function conversation(conversationId) {
+      return get(/databases/$(database)/documents/conversations/$(conversationId)).data;
+    }
+
+    function isConversationMember(conversationId) {
+      return isSignedIn() && me() in conversation(conversationId).memberIds;
+    }
+
+    function validPrivacy(p) {
+      return p is map
+        && p.keys().hasOnly(['showOnline', 'showLastSeen', 'discoverable'])
+        && p.showOnline is bool
+        && p.showLastSeen is bool
+        && p.discoverable is bool;
+    }
+
+    function profileKeys() {
+      return [
+        'uid', 'displayName', 'displayNameLower', 'username', 'usernameLower',
+        'photoURL', 'about', 'onboarded', 'privacy', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function validProfileShape(d) {
+      return d.keys().hasOnly(profileKeys())
+        && d.keys().hasAll(['uid', 'displayName', 'displayNameLower', 'username', 'usernameLower', 'photoURL', 'about', 'onboarded', 'privacy', 'createdAt', 'updatedAt'])
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
+        && d.displayNameLower is string && d.displayNameLower.size() <= 60
+        && validUsername(d.username)
+        && d.username == d.usernameLower
+        && d.photoURL is string && (d.photoURL == '' || d.photoURL.matches('https://.*'))
+        && d.about is string && d.about.size() <= 160
+        && d.onboarded is bool
+        && validPrivacy(d.privacy);
+    }
+
+    // ---------------------------------------------------------------------
+    // Users + owner-only subcollections
+    // ---------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSelf(userId)
+        && validProfileShape(request.resource.data)
+        && request.resource.data.uid == userId
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSelf(userId)
+        && validProfileShape(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+
+      match /contacts/{contactId} {
+        allow read, write: if isSelf(userId);
+      }
+
+      match /blocked/{blockedId} {
+        allow read, write: if isSelf(userId);
+      }
+
+      match /prefs/{conversationId} {
+        allow read, write: if isSelf(userId);
+      }
+
+      match /tokens/{token} {
+        allow read: if false;
+        allow create: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['token', 'createdAt', 'platform'])
+          && request.resource.data.token == token
+          && request.resource.data.createdAt == request.time;
+        allow update: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['token', 'createdAt', 'platform'])
+          && request.resource.data.token == token;
+        allow delete: if isSelf(userId);
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Username reservations (uniqueness)
+    // ---------------------------------------------------------------------
+    match /usernames/{username} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && validUsername(username)
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && request.resource.data.uid == me()
+        && request.resource.data.username == username
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSignedIn() && resource.data.uid == me();
+      allow update: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Conversations
+    // ---------------------------------------------------------------------
+    match /conversations/{conversationId} {
+      allow read: if isSignedIn() && me() in resource.data.memberIds;
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+             'type', 'createdBy', 'createdAt', 'updatedAt', 'memberIds', 'adminIds',
+             'name', 'description', 'photoURL', 'lastMessage', 'unread',
+             'lastRead', 'lastDelivered', 'pinned'
+           ])
+        && request.resource.data.keys().hasAll(['type', 'createdBy', 'createdAt', 'updatedAt', 'memberIds', 'adminIds'])
+        && request.resource.data.type in ['dm', 'group']
+        && request.resource.data.createdBy == me()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.size() >= 2
+        && request.resource.data.memberIds.size() <= 50
+        && me() in request.resource.data.memberIds
+        && request.resource.data.adminIds is list
+        && request.resource.data.memberIds.hasAll(request.resource.data.adminIds)
+        && (
+          (
+            request.resource.data.type == 'dm'
+            && request.resource.data.memberIds.size() == 2
+            && request.resource.data.adminIds.size() == 0
+            && !isBlockedPair(me(), otherMember(request.resource.data.memberIds, me()))
+          )
+          || (
+            request.resource.data.type == 'group'
+            && request.resource.data.adminIds.size() >= 1
+            && me() in request.resource.data.adminIds
+            && request.resource.data.name is string
+            && request.resource.data.name.size() >= 1
+            && request.resource.data.name.size() <= 80
+            && request.resource.data.get('description', '') is string
+            && request.resource.data.get('description', '').size() <= 240
+            && request.resource.data.get('photoURL', '') is string
+          )
+        );
+
+      allow update: if isSignedIn()
+        && me() in resource.data.memberIds
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.memberIds is list
+        && request.resource.data.adminIds is list
+        && request.resource.data.memberIds.hasAll(request.resource.data.adminIds)
+        && (
+          // Routine conversation updates by any member (receipts, preview, unread, pins)
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'lastMessage', 'updatedAt', 'unread', 'lastRead', 'lastDelivered', 'pinned'
+          ])
+          // Group admin updates (name, description, photo, members, admins)
+          || (
+            resource.data.type == 'group'
+            && me() in resource.data.adminIds
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                 'name', 'description', 'photoURL', 'memberIds', 'adminIds', 'updatedAt'
+               ])
+            && request.resource.data.keys().hasAll(['name', 'memberIds', 'adminIds'])
+            && request.resource.data.name is string
+            && request.resource.data.name.size() >= 1
+            && request.resource.data.name.size() <= 80
+            && request.resource.data.get('description', '') is string
+            && request.resource.data.get('description', '').size() <= 240
+            && request.resource.data.get('photoURL', '') is string
+            && request.resource.data.memberIds.size() >= 1
+            && request.resource.data.memberIds.size() <= 50
+          )
+          // Member leaving a group (removes only themselves)
+          || (
+            resource.data.type == 'group'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                 'memberIds', 'adminIds', 'updatedAt'
+               ])
+            && request.resource.data.memberIds == resource.data.memberIds.removeAll([me()])
+            && request.resource.data.adminIds == resource.data.adminIds.removeAll([me()])
+          )
+        );
+
+      allow delete: if false;
+
+      // -------------------------------------------------------------------
+      // Messages
+      // -------------------------------------------------------------------
+      match /messages/{messageId} {
+        function parentConversation() {
+          return get(/databases/$(database)/documents/conversations/$(conversationId)).data;
+        }
+
+        function isMember() {
+          return isSignedIn() && me() in parentConversation().memberIds;
+        }
+
+        function allowedCreateKeys() {
+          return [
+            'senderId', 'type', 'text', 'mediaUrl', 'storagePath', 'fileName',
+            'fileSize', 'mimeType', 'durationMs', 'replyTo', 'reactions',
+            'createdAt', 'editedAt', 'deletedForEveryone', 'deletedAt'
+          ];
+        }
+
+        allow read: if isMember();
+
+        allow create: if isMember()
+          && request.resource.data.keys().hasAll(['senderId', 'type', 'createdAt'])
+          && request.resource.data.keys().hasOnly(allowedCreateKeys())
+          && request.resource.data.senderId == me()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.type in ['text', 'image', 'file', 'audio', 'video']
+          && (
+            request.resource.data.type != 'text'
+            || (request.resource.data.text is string
+                && request.resource.data.text.size() > 0
+                && request.resource.data.text.size() <= 4000)
+          )
+          && (
+            request.resource.data.type == 'text'
+            || (
+              request.resource.data.mediaUrl is string
+              && request.resource.data.mediaUrl.matches('https://.*')
+              && request.resource.data.storagePath is string
+              && request.resource.data.storagePath.matches('chatMedia/.*')
+            )
+          )
+          && (
+            !('text' in request.resource.data)
+            || (request.resource.data.text is string && request.resource.data.text.size() <= 4000)
+          )
+          && (
+            !('deletedForEveryone' in request.resource.data)
+            || request.resource.data.deletedForEveryone == false
+          )
+          && !('deletedAt' in request.resource.data)
+          && (
+            !('editedAt' in request.resource.data)
+            || request.resource.data.editedAt == request.time
+          )
+          && (
+            parentConversation().type != 'dm'
+            || !isBlockedPair(me(), otherMember(parentConversation().memberIds, me()))
+          );
+
+        allow update: if isMember()
+          && request.resource.data.senderId == resource.data.senderId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'text', 'editedAt', 'deletedForEveryone', 'deletedAt',
+               'mediaUrl', 'storagePath', 'fileName', 'fileSize', 'mimeType',
+               'durationMs', 'reactions'
+             ])
+          && (
+            // Reactions can be toggled by any conversation member
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+            && request.resource.data.reactions is map
+            // Sender editing text
+            || (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+              && resource.data.get('deletedForEveryone', false) == false
+              && request.auth.uid == resource.data.senderId
+              && request.resource.data.text is string
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 4000
+              && request.resource.data.editedAt == request.time
+            )
+            // Sender deleting for everyone (tombstone + clear media fields)
+            || (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                   'text', 'deletedForEveryone', 'deletedAt',
+                   'mediaUrl', 'storagePath', 'fileName', 'fileSize', 'mimeType', 'durationMs'
+                 ])
+              && request.auth.uid == resource.data.senderId
+              && request.resource.data.deletedForEveryone == true
+              && request.resource.data.deletedAt == request.time
+              && request.resource.data.text == ''
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Abuse reports (write-only for users, admins can review)
+    // ---------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+             'reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt'
+           ])
+        && request.resource.data.keys().hasAll([
+             'reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt'
+           ])
+        && request.resource.data.reporterId == me()
+        && request.resource.data.targetType in ['user', 'message']
+        && request.resource.data.targetId is string
+        && request.resource.data.targetId.size() > 0
+        && request.resource.data.targetId.size() <= 200
+        && request.resource.data.reason in ['spam', 'harassment', 'impersonation', 'other']
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 500
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time;
+
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------------
+    // Legacy codelab collections (preserved for backwards compatibility)
+    // ---------------------------------------------------------------------
     match /messages/{messageId} {
       allow read;
       allow create, update: if request.auth != null
-                    && request.resource.data.name == request.auth.token.name
-                    && (request.resource.data.text is string
-                      && request.resource.data.text.size() <= 300
-                      || request.resource.data.imageUrl is string
-                      && request.resource.data.imageUrl.matches('https?://.*'));
+        && request.resource.data.name == request.auth.token.name
+        && (request.resource.data.text is string
+          && request.resource.data.text.size() <= 300
+          || request.resource.data.imageUrl is string
+          && request.resource.data.imageUrl.matches('https?://.*'));
       allow delete: if false;
     }
-    // FCM Tokens:
-    //   - Anyone can write their token.
-    //   - Reading list of tokens is not allowed.
+
     match /fcmTokens/{token} {
       allow read: if false;
-      allow write;
+      // Hardened: legacy client only writes tokens after authentication.
+      allow write: if isSignedIn();
     }
   }
 }
