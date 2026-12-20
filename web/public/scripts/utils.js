@@ -210,10 +210,10 @@ export function hueFor(seed) {
 }
 
 export function avatarHtml(url, name, extraClass = '') {
-  const safeUrl = safeUrl(url);
+  const src = safeUrl(url);
   const seed = name || 'user';
-  if (safeUrl) {
-    return `<span class="avatar ${extraClass}" style="--av-hue:${hueFor(seed)}"><img src="${escapeAttr(safeUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
+  if (src) {
+    return `<span class="avatar ${extraClass}" style="--av-hue:${hueFor(seed)}"><img src="${escapeAttr(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
   }
   return `<span class="avatar ${extraClass}" style="--av-hue:${hueFor(seed)}" aria-hidden="true"><span>${escapeHtml(initials(name))}</span></span>`;
 }
