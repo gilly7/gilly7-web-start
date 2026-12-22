@@ -30,6 +30,9 @@ import {
 import {
   renderNotificationSettings, silentRefreshToken, enableNotifications, disableNotifications,
 } from './notifications.js';
+import {
+  loadPhoneStatus, saveMyPhone, removeMyPhone, openSyncContactsModal,
+} from './contact-sync.js';
 
 const LOGO_SVG = `
   <svg class="logo-mark logo-lg" viewBox="0 0 64 64" aria-hidden="true">
@@ -662,6 +665,7 @@ async function startSession(user) {
   attachBlockedListener(user.uid);
   attachConversationListener(user.uid);
   renderNotificationSettings();
+  loadPhoneStatus();
   silentRefreshToken();
   if (!state.profile?.onboarded) maybeShowOnboarding();
 }
@@ -1235,7 +1239,7 @@ function updateRailProfile() {
 }
 
 function defaultPrivacy() {
-  return { showOnline: true, showLastSeen: true, discoverable: true };
+  return { showOnline: true, showLastSeen: true, discoverable: true, phoneDiscoverable: true };
 }
 
 function currentPrivacy() {
@@ -1276,9 +1280,11 @@ function syncSettingsFromProfile(force = false) {
   const onlineEl = $('#privacy-show-online');
   const lastSeenEl = $('#privacy-show-last-seen');
   const discoverEl = $('#privacy-discoverable');
+  const phoneDiscoverEl = $('#privacy-phone-discoverable');
   if (onlineEl) onlineEl.checked = privacy.showOnline !== false;
   if (lastSeenEl) lastSeenEl.checked = privacy.showLastSeen !== false;
   if (discoverEl) discoverEl.checked = privacy.discoverable !== false;
+  if (phoneDiscoverEl) phoneDiscoverEl.checked = privacy.phoneDiscoverable !== false;
 
   const summary = $('#account-summary');
   if (summary) {
@@ -1904,6 +1910,16 @@ function bindStaticUi() {
   $('#privacy-show-online')?.addEventListener('change', (e) => updatePrivacy({ showOnline: e.target.checked }));
   $('#privacy-show-last-seen')?.addEventListener('change', (e) => updatePrivacy({ showLastSeen: e.target.checked }));
   $('#privacy-discoverable')?.addEventListener('change', (e) => updatePrivacy({ discoverable: e.target.checked }));
+  $('#privacy-phone-discoverable')?.addEventListener('change', (e) => updatePrivacy({ phoneDiscoverable: e.target.checked }));
+  $('#save-phone-btn')?.addEventListener('click', () => saveMyPhone($('#settings-phone')?.value || ''));
+  $('#remove-phone-btn')?.addEventListener('click', () => removeMyPhone());
+  $('#settings-phone')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveMyPhone($('#settings-phone')?.value || '');
+    }
+  });
+  $('#sync-contacts-btn')?.addEventListener('click', () => openSyncContactsModal());
   $('#notify-enable-btn')?.addEventListener('click', () => {
     enableNotifications().catch((err) => {
       console.warn('enableNotifications failed', err);

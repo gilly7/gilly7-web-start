@@ -311,7 +311,10 @@
                     <h2 id="contacts-heading">Contacts</h2>
                     <p class="section-sub">People you have saved for quick access.</p>
                   </div>
-                  <span class="count-pill" id="contacts-count">0</span>
+                  <div class="section-head-actions">
+                    <button type="button" id="sync-contacts-btn" class="btn btn-ghost btn-sm"><span data-icon="userPlus"></span> Find from contacts</button>
+                    <span class="count-pill" id="contacts-count">0</span>
+                  </div>
                 </div>
                 <div id="contacts-list" class="people-grid"></div>
               </section>
@@ -385,6 +388,19 @@
                     <span><strong>Discoverable in People search</strong><small>Allow others to find you by name or username.</small></span>
                     <input type="checkbox" id="privacy-discoverable" class="switch">
                   </label>
+                  <label class="toggle-row">
+                    <span><strong>Let others find me by phone number</strong><small>Friends who have your number can find you with “Find from contacts”.</small></span>
+                    <input type="checkbox" id="privacy-phone-discoverable" class="switch">
+                  </label>
+                </div>
+                <div class="field phone-field">
+                  <label for="settings-phone">Phone number (optional)</label>
+                  <input type="tel" id="settings-phone" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="07XX XXX XXX">
+                  <p id="phone-status" class="field-hint" aria-live="polite"></p>
+                  <div class="form-actions">
+                    <button type="button" id="save-phone-btn" class="btn btn-ghost btn-sm">Save phone</button>
+                    <button type="button" id="remove-phone-btn" class="btn btn-ghost btn-sm hidden">Remove phone</button>
+                  </div>
                 </div>
                 <p class="field-hint">Presence privacy is applied by MeChat254 clients. Blocking a user prevents new direct messages between you.</p>
               </section>

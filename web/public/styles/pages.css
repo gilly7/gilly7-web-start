@@ -63,6 +63,11 @@
   margin-bottom: 8px;
 }
 .people-grid:empty { display: none; }
+.section-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sync-results { margin-top: 12px; }
+.sync-results .people-grid { grid-template-columns: 1fr; margin-top: 10px; }
+.phone-field { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.phone-field .form-actions { display: flex; gap: 8px; }
 
 .person-card {
   display: flex;

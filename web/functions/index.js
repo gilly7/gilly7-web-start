@@ -16,8 +16,10 @@
  */
 
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const crypto = require('node:crypto');
 const { initializeApp } = require('firebase-admin/app');
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 
 initializeApp();
@@ -175,3 +177,166 @@ exports.notifyOnMessage = onDocumentCreated(
     console.log(`notifyOnMessage: ${conversationId}/${messageId} sent=${successCount} failed=${failureCount} pruned=${invalidTokens.length}`);
   }
 );
+
+// ---------------------------------------------------------------------------
+// Contact sync by phone number
+//
+// Users can save an optional phone number. It is stored only as an HMAC hash
+// in the server-only phoneIndex collection. Contact lists sent for matching are
+// never stored. Matching respects privacy.discoverable and
+// privacy.phoneDiscoverable, and hides blocked pairs.
+// ---------------------------------------------------------------------------
+
+const MAX_MATCH_NUMBERS = 1000;
+let phoneSaltPromise = null;
+
+function normalizePhone(raw) {
+  let digits = String(raw === null || raw === undefined ? '' : raw).replace(/[^\d+]/g, '').replace(/^\+/, '');
+  if (!/^\d+$/.test(digits)) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith('0')) digits = `254${digits.slice(1)}`;
+  else if (digits.length === 9 && /^[71]/.test(digits)) digits = `254${digits}`;
+  if (digits.length < 9 || digits.length > 15) return '';
+  return digits;
+}
+
+function maskPhone(digits) {
+  const text = String(digits || '');
+  if (!text) return '';
+  return `\u2022\u2022\u2022\u2022 ${text.slice(-4)}`;
+}
+
+async function getPhoneSalt() {
+  if (!phoneSaltPromise) {
+    phoneSaltPromise = (async () => {
+      if (process.env.PHONE_HASH_SECRET) return process.env.PHONE_HASH_SECRET;
+      const ref = db.doc('config/phoneIndex');
+      const snap = await ref.get();
+      if (snap.exists && typeof snap.data()?.salt === 'string' && snap.data().salt) return snap.data().salt;
+      const salt = crypto.randomBytes(32).toString('hex');
+      try {
+        await ref.create({ salt, createdAt: FieldValue.serverTimestamp() });
+        return salt;
+      } catch (err) {
+        const again = await ref.get();
+        const existing = again.exists ? again.data()?.salt : '';
+        if (typeof existing === 'string' && existing) return existing;
+        throw err;
+      }
+    })().catch((err) => {
+      phoneSaltPromise = null;
+      throw err;
+    });
+  }
+  return phoneSaltPromise;
+}
+
+function hashPhoneWithSalt(salt, digits) {
+  return crypto.createHmac('sha256', salt).update(digits).digest('hex');
+}
+
+/** Saves (or clears) the caller's own phone number for contact matching. */
+exports.savePhone = onCall({ region: 'us-central1', maxInstances: 10 }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const raw = typeof request.data?.phone === 'string' ? request.data.phone.trim() : '';
+  const digits = normalizePhone(raw);
+  if (raw && !digits) throw new HttpsError('invalid-argument', 'Enter a valid phone number.');
+
+  const privateRef = db.doc(`users/${uid}/private/phone`);
+  const prevSnap = await privateRef.get();
+  const prev = prevSnap.exists ? prevSnap.data() : null;
+
+  if (!raw) {
+    if (prev?.hash) {
+      const oldRef = db.doc(`phoneIndex/${prev.hash}`);
+      const oldSnap = await oldRef.get();
+      if (oldSnap.exists && oldSnap.data()?.uid === uid) await oldRef.delete();
+    }
+    await privateRef.delete().catch(() => {});
+    return { hasPhone: false, masked: '' };
+  }
+
+  const salt = await getPhoneSalt();
+  const hash = hashPhoneWithSalt(salt, digits);
+  const indexRef = db.doc(`phoneIndex/${hash}`);
+  const indexSnap = await indexRef.get();
+  if (indexSnap.exists && indexSnap.data()?.uid !== uid) {
+    throw new HttpsError('already-exists', 'That phone number is linked to another account.');
+  }
+
+  if (prev?.hash && prev.hash !== hash) {
+    const oldRef = db.doc(`phoneIndex/${prev.hash}`);
+    const oldSnap = await oldRef.get();
+    if (oldSnap.exists && oldSnap.data()?.uid === uid) await oldRef.delete();
+  }
+
+  await indexRef.set({ uid, updatedAt: FieldValue.serverTimestamp() });
+  await privateRef.set({ phone: digits, hash, updatedAt: FieldValue.serverTimestamp() });
+  return { hasPhone: true, masked: maskPhone(digits) };
+});
+
+/** Returns whether the caller has a saved phone number (masked). */
+exports.getPhone = onCall({ region: 'us-central1', maxInstances: 10 }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const snap = await db.doc(`users/${uid}/private/phone`).get();
+  const phone = snap.exists && typeof snap.data()?.phone === 'string' ? snap.data().phone : '';
+  return phone ? { hasPhone: true, masked: maskPhone(phone) } : { hasPhone: false, masked: '' };
+});
+
+/** Finds MeChat254 users whose saved phone number is in the given list. */
+exports.matchContacts = onCall({ region: 'us-central1', maxInstances: 10 }, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const input = Array.isArray(request.data?.phones) ? request.data.phones : [];
+  if (!input.length) return { results: [] };
+  if (input.length > 2000) throw new HttpsError('invalid-argument', 'Too many numbers. Send at most 2000.');
+
+  const digits = new Set();
+  for (const raw of input) {
+    if (typeof raw !== 'string') continue;
+    const d = normalizePhone(raw);
+    if (d) digits.add(d);
+    if (digits.size >= MAX_MATCH_NUMBERS) break;
+  }
+  if (!digits.size) return { results: [] };
+
+  const salt = await getPhoneSalt();
+  const hashes = Array.from(digits, (d) => hashPhoneWithSalt(salt, d));
+  const matched = new Set();
+  for (let i = 0; i < hashes.length; i += 100) {
+    const chunk = hashes.slice(i, i + 100);
+    const snaps = await db.getAll(...chunk.map((h) => db.doc(`phoneIndex/${h}`)));
+    snaps.forEach((snap) => {
+      const owner = snap.exists ? snap.data()?.uid : '';
+      if (typeof owner === 'string' && owner && owner !== uid) matched.add(owner);
+    });
+  }
+  const uids = Array.from(matched).slice(0, 200);
+  if (!uids.length) return { results: [] };
+
+  const [blockedSnap, userSnaps, blockerSnaps] = await Promise.all([
+    db.collection(`users/${uid}/blocked`).get(),
+    db.getAll(...uids.map((id) => db.doc(`users/${id}`))),
+    db.getAll(...uids.map((id) => db.doc(`users/${id}/blocked/${uid}`))),
+  ]);
+  const blockedByMe = new Set(blockedSnap.docs.map((d) => d.id));
+  const blockedMe = new Set(blockerSnaps.filter((s) => s.exists).map((s) => s.id.split('/')[1]));
+  const results = [];
+  userSnaps.forEach((snap) => {
+    if (!snap.exists) return;
+    if (blockedByMe.has(snap.id) || blockedMe.has(snap.id)) return;
+    const p = snap.data() || {};
+    if (p.privacy?.discoverable === false) return;
+    if (p.privacy?.phoneDiscoverable === false) return;
+    results.push({
+      uid: snap.id,
+      displayName: typeof p.displayName === 'string' ? p.displayName : '',
+      username: typeof p.username === 'string' ? p.username : '',
+      photoURL: typeof p.photoURL === 'string' ? p.photoURL : '',
+      about: typeof p.about === 'string' ? p.about : '',
+    });
+  });
+  return { results: results.slice(0, 100) };
+});

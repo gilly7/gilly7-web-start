@@ -52,10 +52,11 @@ service cloud.firestore {
 
     function validPrivacy(p) {
       return p is map
-        && p.keys().hasOnly(['showOnline', 'showLastSeen', 'discoverable'])
+        && p.keys().hasOnly(['showOnline', 'showLastSeen', 'discoverable', 'phoneDiscoverable'])
         && p.showOnline is bool
         && p.showLastSeen is bool
-        && p.discoverable is bool;
+        && p.discoverable is bool
+        && (!('phoneDiscoverable' in p) || p.phoneDiscoverable is bool);
     }
 
     function profileKeys() {
