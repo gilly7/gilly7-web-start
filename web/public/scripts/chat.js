@@ -266,6 +266,12 @@ export function initChat() {
     submitComposer();
   });
 
+  // Keep the caret in the composer so tapping Send does not blur the field
+  // and collapse the mobile keyboard while the write is in flight.
+  $('#send-btn')?.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+  });
+
   input?.addEventListener('input', () => {
     autoGrow(input);
     updateSendButton();
@@ -1015,9 +1021,26 @@ function buildLastMessagePreview(payload, messageId) {
   };
 }
 
+function conversationForSend(cid) {
+  if (state.activeConv?.id === cid) return state.activeConv;
+  return state.conversations.find((conv) => conv.id === cid) || null;
+}
+
+async function resolveConversationForSend(cid) {
+  const local = conversationForSend(cid);
+  if (local?.memberIds?.length) return local;
+  const { doc, getDoc } = fns();
+  const snap = await getDoc(doc(db(), 'conversations', cid));
+  if (!snap.exists()) throw new Error('Conversation no longer exists');
+  return { id: cid, ...snap.data() };
+}
+
 export async function dispatchMessageTo(cid, payload) {
-  const { doc, collection, runTransaction, serverTimestamp } = fns();
+  const { doc, collection, writeBatch, serverTimestamp, increment } = fns();
   const me = uid();
+  const conv = await resolveConversationForSend(cid);
+  if (!conv.memberIds?.includes(me)) throw new Error('You are not a member of this conversation');
+
   const convRef = doc(db(), 'conversations', cid);
   const msgRef = doc(collection(db(), 'conversations', cid, 'messages'));
 
@@ -1036,22 +1059,21 @@ export async function dispatchMessageTo(cid, payload) {
   if (payload.durationMs) message.durationMs = Math.round(Number(payload.durationMs) || 0);
   if (payload.replyTo) message.replyTo = payload.replyTo;
 
-  await runTransaction(db(), async (tx) => {
-    const snap = await tx.get(convRef);
-    if (!snap.exists()) throw new Error('Conversation no longer exists');
-    const conv = snap.data();
-    if (!conv.memberIds?.includes(me)) throw new Error('You are not a member of this conversation');
-    const unread = { ...(conv.unread || {}) };
-    (conv.memberIds || []).forEach((memberId) => {
-      if (memberId !== me) unread[memberId] = (Number(unread[memberId]) || 0) + 1;
-    });
-    tx.set(msgRef, message);
-    tx.update(convRef, {
-      lastMessage: buildLastMessagePreview(payload, msgRef.id),
-      updatedAt: serverTimestamp(),
-      unread,
-    });
+  // Batch writes use latency compensation, so the message shows up immediately
+  // and can queue offline. A transaction would wait on a server round-trip and
+  // freeze the composer until it finished.
+  const convUpdate = {
+    lastMessage: buildLastMessagePreview(payload, msgRef.id),
+    updatedAt: serverTimestamp(),
+  };
+  (conv.memberIds || []).forEach((memberId) => {
+    if (memberId !== me) convUpdate[`unread.${memberId}`] = increment(1);
   });
+
+  const batch = writeBatch(db());
+  batch.set(msgRef, message);
+  batch.update(convRef, convUpdate);
+  await batch.commit();
   return msgRef.id;
 }
 
@@ -1067,22 +1089,25 @@ async function sendTextMessage() {
   }
   const reply = state.pendingReply;
   stopTyping();
-  input.disabled = true;
+  input.value = '';
+  autoGrow(input);
+  if (state.pendingReply === reply) state.pendingReply = null;
+  renderComposerBanners();
+  updateSendButton();
+  input.focus();
   try {
     await dispatchMessageTo(cid, { type: 'text', text, replyTo: replyToPayload(reply) });
-    if (state.activeConvId === cid) {
-      input.value = '';
-      if (state.pendingReply === reply) state.pendingReply = null;
-      autoGrow(input);
-      renderComposerBanners();
-      scrollToBottom(true);
-    }
+    if (state.activeConvId === cid) scrollToBottom(true);
   } catch (err) {
     toast(friendlyError(err), 'error');
-  } finally {
-    input.disabled = false;
-    updateSendButton();
-    if (state.activeConvId === cid) input.focus();
+    if (state.activeConvId === cid && !input.value.trim()) {
+      input.value = text;
+      autoGrow(input);
+      if (reply) state.pendingReply = reply;
+      renderComposerBanners();
+      updateSendButton();
+      input.focus();
+    }
   }
 }
 
