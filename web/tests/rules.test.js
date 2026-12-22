@@ -464,6 +464,8 @@ async function run() {
   assert('conversation: non-member cannot read DM', await readAs('carol', 'conversations/dm_alice_bob'), 403);
   assert('conversation: group member can read group', await readAs('carol', 'conversations/group_1'), 200);
   assert('conversation: signed-out cannot read conversation', await readAs(null, 'conversations/dm_alice_bob'), 403);
+  assert('conversation: signed-in can check a missing conversation before creating it', await readAs('dave', 'conversations/dm_does_not_exist'), 404);
+  assert('conversation: signed-out cannot check a missing conversation', await readAs(null, 'conversations/dm_does_not_exist'), 403);
 
   const dmBob = await adminGet('conversations/dm_alice_bob');
   const dmBobModel = decodeFields(dmBob.fields);

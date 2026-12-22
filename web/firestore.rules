@@ -142,7 +142,10 @@ service cloud.firestore {
     // Conversations
     // ---------------------------------------------------------------------
     match /conversations/{conversationId} {
-      allow read: if isSignedIn() && me() in resource.data.memberIds;
+      // Signed-in users can check whether a conversation exists before creating it
+      // (getDoc on a missing doc returns resource == null). Existing docs stay member-only.
+      allow get: if isSignedIn() && (resource == null || me() in resource.data.memberIds);
+      allow list: if isSignedIn() && me() in resource.data.memberIds;
 
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly([
