@@ -109,6 +109,23 @@ function scrollToBottom(smooth = false) {
   scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
 }
 
+const SNAPSHOT_DATA = { serverTimestamps: 'estimate' };
+
+function readMessageDoc(docSnap) {
+  const prev = state.messageMap.get(docSnap.id);
+  const data = docSnap.data(SNAPSHOT_DATA) || {};
+  return {
+    id: docSnap.id,
+    ...data,
+    _pending: Boolean(docSnap.metadata?.hasPendingWrites),
+    _clientAt: prev?._clientAt || Date.now(),
+  };
+}
+
+function messageSortTime(msg) {
+  return toMillis(msg?.createdAt) || Number(msg?._clientAt) || 0;
+}
+
 function isNearBottom() {
   const scroller = $('#messages-scroll');
   if (!scroller) return true;
@@ -246,7 +263,8 @@ export function onActiveConversationUpdate(conv) {
 export function onProfilesUpdated() {
   if (!state.activeConvId) return;
   renderActiveHeader();
-  renderMessages({ preserveScroll: true });
+  const stick = isNearBottom();
+  renderMessages({ preserveScroll: !stick, stickToBottom: stick });
   renderTypingIndicator();
 }
 
@@ -499,23 +517,34 @@ function subscribeMessages(cid) {
   const q = query(collection(db(), 'conversations', cid, 'messages'), orderBy('createdAt', 'desc'), limit(50));
   messagesUnsub = onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snap) => {
       if (state.activeConvId !== cid) return;
       const initial = !messagesInitialized;
+      // An empty cache snapshot arrives before the server result. Keep the
+      // loading skeleton instead of flashing "No messages yet".
+      if (initial && snap.metadata.fromCache && snap.empty) return;
       const wasNearBottom = isNearBottom();
-      let hasNewFromOther = false;
+      let hasNewOwn = false;
 
-      snap.docChanges().forEach((change) => {
+      snap.docChanges({ includeMetadataChanges: true }).forEach((change) => {
         const id = change.doc.id;
         if (change.type === 'removed') {
           state.messageMap.delete(id);
           state.oldMessageDocs.delete(id);
           return;
         }
-        const msg = { id, ...change.doc.data() };
+        const msg = readMessageDoc(change.doc);
         state.messageMap.set(id, msg);
         state.oldMessageDocs.set(id, change.doc);
-        if (change.type === 'added' && msg.senderId !== uid()) hasNewFromOther = true;
+        if (change.type === 'added' && msg.senderId === uid()) hasNewOwn = true;
+      });
+
+      // Metadata-only updates still need estimated timestamps on existing docs.
+      snap.docs.forEach((docSnap) => {
+        if (!state.messageMap.has(docSnap.id)) return;
+        state.messageMap.set(docSnap.id, readMessageDoc(docSnap));
+        state.oldMessageDocs.set(docSnap.id, docSnap);
       });
 
       messagesInitialized = true;
@@ -524,10 +553,8 @@ function subscribeMessages(cid) {
         state.oldestLoadedDoc = snap.docs[snap.docs.length - 1] || null;
         state.hasMoreMessages = snap.docs.length >= 50;
       }
-      renderMessages({ scrollToBottom: initial || hasNewFromOther || state.messageMap.size === 1, forceBottom: initial });
-      if (initial || (hasNewFromOther && wasNearBottom)) {
-        requestAnimationFrame(() => scrollToBottom(false));
-      }
+      const stick = initial || hasNewOwn || wasNearBottom;
+      renderMessages({ preserveScroll: !stick, stickToBottom: stick });
       if (document.visibilityState === 'visible') markConversationRead(cid);
     },
     (err) => {
@@ -549,7 +576,7 @@ function subscribeMessages(cid) {
 function recomputeOrder() {
   const list = Array.from(state.messageMap.values());
   list.sort((a, b) => {
-    const delta = toMillis(a.createdAt) - toMillis(b.createdAt);
+    const delta = messageSortTime(a) - messageSortTime(b);
     if (delta !== 0) return delta;
     return String(a.id).localeCompare(String(b.id));
   });
@@ -584,7 +611,7 @@ export async function loadOlderMessages() {
     if (res.docs.length) state.oldestLoadedDoc = res.docs[res.docs.length - 1];
     state.hasMoreMessages = res.docs.length >= 50;
     recomputeOrder();
-    renderMessages({ preserveScroll: false });
+    renderMessages({ preserveScroll: true });
     if (scroller) scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight);
   } catch (err) {
     toast(friendlyError(err), 'error');
@@ -612,7 +639,7 @@ function messageStatus(msg) {
   const conv = currentConv();
   if (!conv) return null;
   const created = toMillis(msg.createdAt);
-  if (!created) return { icon: 'clock', label: 'Sending', cls: 'pending' };
+  if (msg._pending || !created) return { icon: 'clock', label: 'Sending', cls: 'pending' };
   const others = (conv.memberIds || []).filter((id) => id !== uid());
   if (!others.length) return { icon: 'check', label: 'Sent', cls: '' };
   const readAll = others.every((id) => toMillis(conv.lastRead?.[id]) >= created);
@@ -757,17 +784,7 @@ function renderMessageRow(msg, conv) {
     </div>`;
 }
 
-export function renderMessages({ preserveScroll = false } = {}) {
-  const list = $('#messages-list');
-  const conv = currentConv();
-  if (!list) return;
-  if (!conv) {
-    list.innerHTML = '';
-    return;
-  }
-  const scroller = $('#messages-scroll');
-  const prevHeight = scroller?.scrollHeight || 0;
-  const prevTop = scroller?.scrollTop || 0;
+function visibleMessages(conv) {
   const query = state.chatSearch;
   const clearedAt = toMillis(state.convPrefs.get(conv.id)?.clearedAt || 0);
   const visible = [];
@@ -776,7 +793,8 @@ export function renderMessages({ preserveScroll = false } = {}) {
     if (state.hiddenForMe.has(id)) continue;
     const msg = state.messageMap.get(id);
     if (!msg) continue;
-    if (clearedAt && toMillis(msg.createdAt) && toMillis(msg.createdAt) <= clearedAt) {
+    const createdAt = messageSortTime(msg);
+    if (clearedAt && createdAt && createdAt <= clearedAt) {
       hiddenByClear = true;
       continue;
     }
@@ -791,9 +809,59 @@ export function renderMessages({ preserveScroll = false } = {}) {
     }
     visible.push(msg);
   }
+  return { visible, hiddenByClear };
+}
 
+function refreshMessageRow(row, msg, conv) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = renderMessageRow(msg, conv);
+  const next = wrap.firstElementChild;
+  if (!next) return;
+  const oldBubble = row.querySelector('.msg-bubble')?.innerHTML || '';
+  const newBubble = next.querySelector('.msg-bubble')?.innerHTML || '';
+  if (oldBubble !== newBubble || row.className !== next.className) {
+    row.replaceWith(next);
+    return;
+  }
+  const oldMeta = row.querySelector('.msg-meta');
+  const newMeta = next.querySelector('.msg-meta');
+  if (oldMeta && newMeta && oldMeta.innerHTML !== newMeta.innerHTML) oldMeta.replaceWith(newMeta);
+}
+
+function appendMessageRows(list, visible, conv, startIndex) {
+  let lastDay = null;
+  if (startIndex > 0) {
+    const prev = visible[startIndex - 1];
+    lastDay = dayKey(toDate(prev.createdAt) || new Date(messageSortTime(prev) || Date.now()));
+  }
+  for (let i = startIndex; i < visible.length; i += 1) {
+    const msg = visible[i];
+    const created = toDate(msg.createdAt) || new Date(messageSortTime(msg) || Date.now());
+    const key = dayKey(created);
+    if (key !== lastDay) {
+      lastDay = key;
+      list.insertAdjacentHTML('beforeend', `<div class="day-separator"><span>${escapeHtml(formatDayLabel(created))}</span></div>`);
+    }
+    list.insertAdjacentHTML('beforeend', renderMessageRow(msg, conv));
+  }
+}
+
+function patchMessageList(list, visible, conv) {
+  if (state.chatSearch) return false;
+  const rows = [...list.querySelectorAll('.msg-row')];
+  if (!rows.length) return false;
+  const currentIds = rows.map((node) => node.dataset.mid);
+  const nextIds = visible.map((msg) => msg.id);
+  if (nextIds.length < currentIds.length) return false;
+  if (!currentIds.every((id, index) => id === nextIds[index])) return false;
+  rows.forEach((row, index) => refreshMessageRow(row, visible[index], conv));
+  if (nextIds.length > currentIds.length) appendMessageRows(list, visible, conv, currentIds.length);
+  return true;
+}
+
+function paintMessages(list, visible, conv, hiddenByClear) {
   if (!visible.length) {
-    if (query) {
+    if (state.chatSearch) {
       list.innerHTML = `
         <div class="empty-state small">
           ${icon('search')}
@@ -811,24 +879,42 @@ export function renderMessages({ preserveScroll = false } = {}) {
     } else {
       list.innerHTML = `<div class="empty-state small"><p>All messages in this view were deleted for you.</p></div>`;
     }
-    if (scroller) scroller.scrollTop = scroller.scrollTop; // no-op
-  } else {
-    let html = '';
-    let lastDay = null;
-    for (const msg of visible) {
-      const created = toDate(msg.createdAt);
-      const key = dayKey(created || new Date());
-      if (key !== lastDay) {
-        lastDay = key;
-        html += `<div class="day-separator"><span>${escapeHtml(formatDayLabel(created || new Date()))}</span></div>`;
-      }
-      html += renderMessageRow(msg, conv);
-    }
-    list.innerHTML = html;
+    return;
   }
+  if (patchMessageList(list, visible, conv)) return;
+  let html = '';
+  let lastDay = null;
+  for (const msg of visible) {
+    const created = toDate(msg.createdAt) || new Date(messageSortTime(msg) || Date.now());
+    const key = dayKey(created);
+    if (key !== lastDay) {
+      lastDay = key;
+      html += `<div class="day-separator"><span>${escapeHtml(formatDayLabel(created))}</span></div>`;
+    }
+    html += renderMessageRow(msg, conv);
+  }
+  list.innerHTML = html;
+}
+
+export function renderMessages({ preserveScroll = false, stickToBottom = false } = {}) {
+  const list = $('#messages-list');
+  const conv = currentConv();
+  if (!list) return;
+  if (!conv) {
+    list.innerHTML = '';
+    return;
+  }
+  const scroller = $('#messages-scroll');
+  const prevHeight = scroller?.scrollHeight || 0;
+  const prevTop = scroller?.scrollTop || 0;
+  const wasNearBottom = isNearBottom();
+  const { visible, hiddenByClear } = visibleMessages(conv);
+  paintMessages(list, visible, conv, hiddenByClear);
 
   updateLoadOlderButton();
-  if (preserveScroll && scroller) {
+  if (stickToBottom || (!preserveScroll && wasNearBottom)) {
+    scrollToBottom(false);
+  } else if (preserveScroll && scroller) {
     scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight);
   }
   syncAudioUi();
@@ -1059,6 +1145,8 @@ export async function dispatchMessageTo(cid, payload) {
   if (payload.durationMs) message.durationMs = Math.round(Number(payload.durationMs) || 0);
   if (payload.replyTo) message.replyTo = payload.replyTo;
 
+  showOutgoingLocally(cid, msgRef.id, message);
+
   // Batch writes use latency compensation, so the message shows up immediately
   // and can queue offline. A transaction would wait on a server round-trip and
   // freeze the composer until it finished.
@@ -1073,8 +1161,31 @@ export async function dispatchMessageTo(cid, payload) {
   const batch = writeBatch(db());
   batch.set(msgRef, message);
   batch.update(convRef, convUpdate);
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch (err) {
+    if (state.messageMap.get(msgRef.id)?._pending) {
+      state.messageMap.delete(msgRef.id);
+      recomputeOrder();
+      if (state.activeConvId === cid) renderMessages({ stickToBottom: isNearBottom() });
+    }
+    throw err;
+  }
   return msgRef.id;
+}
+
+function showOutgoingLocally(cid, id, message) {
+  if (state.activeConvId !== cid || !messagesInitialized) return;
+  const local = {
+    ...message,
+    id,
+    createdAt: new Date(),
+    _clientAt: Date.now(),
+    _pending: true,
+  };
+  state.messageMap.set(id, local);
+  recomputeOrder();
+  renderMessages({ stickToBottom: true });
 }
 
 async function sendTextMessage() {
@@ -1097,7 +1208,7 @@ async function sendTextMessage() {
   input.focus();
   try {
     await dispatchMessageTo(cid, { type: 'text', text, replyTo: replyToPayload(reply) });
-    if (state.activeConvId === cid) scrollToBottom(true);
+    if (state.activeConvId === cid) scrollToBottom(false);
   } catch (err) {
     toast(friendlyError(err), 'error');
     if (state.activeConvId === cid && !input.value.trim()) {
@@ -1205,7 +1316,7 @@ export async function runUpload({ cid, blob, contentType, filename, kind, extra 
     if (state.activeConvId === cid) {
       if (state.pendingReply === reply && reply) state.pendingReply = null;
       renderComposerBanners();
-      scrollToBottom(true);
+      scrollToBottom(false);
     } else {
       toast('Attachment sent', 'success', { timeout: 1800 });
     }

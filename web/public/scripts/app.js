@@ -507,7 +507,7 @@ function attachConversationListener(userUid) {
   );
   const unsub = onSnapshot(q, (snap) => {
     if (sessionUid !== userUid) return;
-    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
     handleConversationsSnapshot(list, userUid);
   }, (err) => {
     console.error('Conversations listener error', err);

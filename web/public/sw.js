@@ -1,7 +1,7 @@
 // MeChat254 — single service worker for PWA app-shell caching and FCM background push.
 // Private data (Firestore / Auth / RTDB / Storage responses) is never cached here.
 
-const SHELL_CACHE = 'mechat254-shell-v2';
+const SHELL_CACHE = 'mechat254-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -20,6 +20,7 @@ const SHELL_ASSETS = [
   '/scripts/social.js',
   '/scripts/notifications.js',
   '/scripts/info-panel.js',
+  '/scripts/contact-sync.js',
   '/icons/favicon.svg',
   '/icons/favicon-32.png',
   '/icons/apple-touch-icon.png',
